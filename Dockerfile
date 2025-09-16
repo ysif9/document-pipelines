@@ -23,6 +23,7 @@ ENV HOME=/app \
     PIP_NO_CACHE_DIR=1 \
     TRANSFORMERS_CACHE=/app/.cache/huggingface/transformers \
     TORCH_HOME=/app/.cache/torch \
+    HF_HOME=/app/.cache/huggingface
 
 # Prepare writable directories
 RUN mkdir -p /app/.streamlit/cache \
