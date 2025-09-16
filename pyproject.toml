@@ -1,0 +1,14 @@
+[project]
+name = "document-hf"
+version = "0.1.0"
+description = "Streamlit app to compare Marker vs Docling PDF extraction"
+readme = "README.md"
+# Python requirement based on docling dependency constraints
+requires-python = ">=3.13"
+dependencies = [
+  "docling",
+  "marker-pdf",
+  "streamlit",
+  "st-diff-viewer",
+]
+
