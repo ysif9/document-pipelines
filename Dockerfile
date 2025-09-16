@@ -20,7 +20,7 @@ ENV HOME=/app \
     STREAMLIT_USER_PATH=/app/.streamlit \
     STREAMLIT_DISABLE_TELEMETRY=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
     TRANSFORMERS_CACHE=/app/.cache/huggingface/transformers \
     TORCH_HOME=/app/.cache/torch \
 
