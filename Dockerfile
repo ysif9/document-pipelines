@@ -21,7 +21,6 @@ ENV HOME=/app \
     STREAMLIT_DISABLE_TELEMETRY=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
-    HF_HOME=/app/.cache/huggingface \
     TRANSFORMERS_CACHE=/app/.cache/huggingface/transformers \
     TORCH_HOME=/app/.cache/torch \
 
