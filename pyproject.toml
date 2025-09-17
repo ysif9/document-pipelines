@@ -10,5 +10,6 @@ dependencies = [
   "marker-pdf",
   "streamlit",
   "st-diff-viewer",
+  "pymupdf>=1.26.4",
 ]
 
