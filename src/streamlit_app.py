@@ -1,6 +1,8 @@
 import difflib
 import tempfile
 import time
+import os
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 from io import BytesIO
 from pathlib import Path
 
@@ -8,9 +10,12 @@ import streamlit as st
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.document_converter import DocumentConverter, PdfFormatOption, ImageFormatOption
 from docling.datamodel.pipeline_options import PdfPipelineOptions, EasyOcrOptions, TesseractOcrOptions
+from marker.config.parser import ConfigParser
 from marker.converters.pdf import PdfConverter
 from marker.models import create_model_dict
 from marker.output import text_from_rendered
+from marker.converters.ocr import OCRConverter
+
 from st_diff_viewer import diff_viewer
 
 import fitz
@@ -49,6 +54,42 @@ def extract_with_marker(pdf_bytes: bytes):
 
     except Exception as e:
         return None, None, str(e)
+
+@st.cache_data(show_spinner=False)
+def extract_with_marker_full_ocr(pdf_bytes: bytes):
+    """Extract text from PDF using Marker in full OCR mode"""
+    try:
+        # Save bytes to temporary file since Marker needs a file path
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
+            tmp_file.write(pdf_bytes)
+            tmp_file_path = tmp_file.name
+
+        marker_config = {
+            "output_format": "markdown",
+            "force_ocr": True,
+        }
+        config_parser = ConfigParser(marker_config)
+        config_dict = config_parser.generate_config_dict()
+
+        # Initialize Marker OCR converter
+        converter = PdfConverter(
+            artifact_dict=load_marker_models(),
+            config=config_dict,
+        )
+
+        start_time = time.time()
+        rendered = converter(tmp_file_path)
+        text, _, images = text_from_rendered(rendered)
+        end_time = time.time()
+
+        # Clean up temp file
+        Path(tmp_file_path).unlink()
+
+        processing_time = end_time - start_time
+        return text, processing_time, None
+    except Exception as e:
+        return None, None, str(e)
+
 
 
 def pdf_to_images(pdf_bytes: bytes, dpi: int = 200) -> list[bytes]:
@@ -218,7 +259,7 @@ def main() -> None:
         st.header("🔄 Processing...")
 
         # Create columns for parallel processing display
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4 = st.columns(4)
 
         with col1:
             st.subheader("🏷️ Marker Processing")
@@ -231,6 +272,10 @@ def main() -> None:
         with col3:
             st.subheader("🔍 Docling Full OCR")
             docling_ocr_placeholder = st.empty()
+
+        with col4:
+            st.subheader("🏷️ Marker Full OCR")
+            marker_full_ocr_placeholder = st.empty()
 
         # Process with Marker
         with marker_placeholder.container():
@@ -257,12 +302,17 @@ def main() -> None:
                     full_ocr_mode=True
                 )
 
+        # Process with Marker Full OCR Mode
+        with marker_full_ocr_placeholder.container():
+            with st.spinner("Processing with Marker Full OCR..."):
+                marker_full_text, marker_full_time, marker_full_error = extract_with_marker_full_ocr(pdf_bytes)
+
         # Display results
         st.header("📊 Results")
 
         # Performance metrics
-        if marker_time is not None and docling_standard_time is not None and docling_ocr_time is not None:
-            metrics_col1, metrics_col2, metrics_col3 = st.columns(3)
+        if marker_time is not None and docling_standard_time is not None and docling_ocr_time is not None and marker_full_time is not None:
+            metrics_col1, metrics_col2, metrics_col3, metrics_col4 = st.columns(4)
 
             with metrics_col1:
                 st.metric(
@@ -282,37 +332,48 @@ def main() -> None:
                     f"{docling_ocr_time:.2f}s"
                 )
 
+            with metrics_col4:
+                st.metric(
+                    "Marker Full OCR Time",
+                    f"{marker_full_time:.2f}s"
+                )
+
         # Text comparison
-        if marker_text is not None and docling_standard_text is not None and docling_ocr_text is not None:
-            # Calculate similarities between all methods
+        if marker_text is not None and docling_standard_text is not None and docling_ocr_text is not None and marker_full_text is not None:
+            # Calculate similarities including new Marker Full OCR
             similarity_marker_standard = calculate_similarity(marker_text, docling_standard_text)
             similarity_marker_ocr = calculate_similarity(marker_text, docling_ocr_text)
             similarity_standard_ocr = calculate_similarity(docling_standard_text, docling_ocr_text)
+            similarity_marker_marker_full = calculate_similarity(marker_text, marker_full_text)
 
             # Display similarity metrics
             st.subheader("📝 Text Similarity Comparison")
-            sim_col1, sim_col2, sim_col3 = st.columns(3)
+            sim_col1, sim_col2, sim_col3, sim_col4 = st.columns(4)
 
             with sim_col1:
-                st.metric("Marker ↔ Docling Standard", f"{similarity_marker_standard:.1%}")
+                st.metric("Marker ↔ Marker Full OCR", f"{similarity_marker_marker_full:.1%}")
             with sim_col2:
-                st.metric("Marker ↔ Docling Full OCR", f"{similarity_marker_ocr:.1%}")
+                st.metric("Marker ↔ Docling Standard", f"{similarity_marker_standard:.1%}")
             with sim_col3:
+                st.metric("Marker ↔ Docling Full OCR", f"{similarity_marker_ocr:.1%}")
+            with sim_col4:
                 st.metric("Docling Standard ↔ Full OCR", f"{similarity_standard_ocr:.1%}")
 
             # Length comparison
-            len_col1, len_col2, len_col3 = st.columns(3)
+            len_col1, len_col2, len_col3, len_col4 = st.columns(4)
             with len_col1:
                 st.info(f"Marker output: {len(marker_text)} characters")
             with len_col2:
                 st.info(f"Docling Standard: {len(docling_standard_text)} characters")
             with len_col3:
                 st.info(f"Docling Full OCR: {len(docling_ocr_text)} characters")
+            with len_col4:
+                st.info(f"Marker Full OCR: {len(marker_full_text)} characters")
 
-            # Three-way comparison tabs
+            # Output comparison tabs
             st.subheader("📄 Markdown Output Comparison")
 
-            tab1, tab2, tab3, tab4 = st.tabs(["Marker Output", "Docling Standard", "Docling Full OCR", "Diff View"])
+            tab1, tab2, tab3, tab4, tab5 = st.tabs(["Marker Output", "Docling Standard", "Docling Full OCR", "Marker Full OCR", "Diff View"])
 
             with tab1:
                 st.markdown("### Marker Output")
@@ -342,12 +403,26 @@ def main() -> None:
                 )
 
             with tab4:
+                st.markdown("### Marker Full OCR Output")
+                st.text_area(
+                    "Marker Full OCR Markdown",
+                    marker_full_text,
+                    height=800,
+                    key="marker_full_ocr_output"
+                )
+
+            with tab5:
                 st.markdown("### Text Differences")
 
                 # Allow user to choose which comparison to view
                 diff_option = st.selectbox(
                     "Choose comparison:",
-                    ["Marker vs Docling Standard", "Marker vs Docling Full OCR", "Docling Standard vs Full OCR"]
+                    [
+                        "Marker vs Docling Standard",
+                        "Marker vs Docling Full OCR",
+                        "Docling Standard vs Full OCR",
+                        "Marker vs Marker Full OCR"
+                    ]
                 )
 
                 try:
@@ -365,12 +440,19 @@ def main() -> None:
                             left_title="Marker",
                             right_title="Docling Full OCR",
                         )
-                    else:  # Docling Standard vs Full OCR
+                    elif diff_option == "Docling Standard vs Full OCR":
                         diff_viewer(
                             old_text=docling_standard_text,
                             new_text=docling_ocr_text,
                             left_title="Docling Standard",
                             right_title="Docling Full OCR",
+                        )
+                    else:  # Marker vs Marker Full OCR
+                        diff_viewer(
+                            old_text=marker_text,
+                            new_text=marker_full_text,
+                            left_title="Marker",
+                            right_title="Marker Full OCR",
                         )
                 except ImportError as e:
                     st.error(f"streamlit-diff-viewer not available: {e}")
@@ -384,6 +466,9 @@ def main() -> None:
 
         if docling_ocr_error:
             st.error(f"Docling Full OCR Error: {docling_ocr_error}")
+
+        if 'marker_full_error' in locals() and marker_full_error:
+            st.error(f"Marker Full OCR Error: {marker_full_error}")
 
     else:
         st.info("👆 Please upload a PDF file to begin comparison")
