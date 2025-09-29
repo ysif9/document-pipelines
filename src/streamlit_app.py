@@ -72,7 +72,7 @@ def extract_with_marker_full_ocr(pdf_bytes: bytes):
         config_dict = config_parser.generate_config_dict()
 
         # Initialize Marker OCR converter
-        converter = PdfConverter(
+        converter = OCRConverter(
             artifact_dict=load_marker_models(),
             config=config_dict,
         )
